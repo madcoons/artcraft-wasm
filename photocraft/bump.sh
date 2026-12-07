@@ -11,8 +11,8 @@ sed -i.bak -e "s|tag = \"v[^\"]*\"|tag = \"v$1\"|" -e "s|^version = \".*\"|versi
 rm Cargo.toml.bak
 
 if ! curl -fsSL "https://raw.githubusercontent.com/storytold/photocraft/v$1/Cargo.lock" -o Cargo.lock; then
-  echo "No upstream Cargo.lock at v$1: resolving from scratch." >&2
-  rm -f Cargo.lock
+  echo "Could not download upstream Cargo.lock at v$1." >&2
+  exit 1
 fi
 # Resolves now, keeping upstream's versions and dropping what this crate does not use.
 cargo metadata --format-version 1 > /dev/null
