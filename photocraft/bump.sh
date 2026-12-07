@@ -10,10 +10,7 @@ version="$(./package-version.sh "$1")"
 sed -i.bak -e "s|tag = \"v[^\"]*\"|tag = \"v$1\"|" -e "s|^version = \".*\"|version = \"$version\"|" Cargo.toml
 rm Cargo.toml.bak
 
-if ! curl -fsSL "https://raw.githubusercontent.com/storytold/photocraft/v$1/Cargo.lock" -o Cargo.lock; then
-  echo "Could not download upstream Cargo.lock at v$1." >&2
-  exit 1
-fi
+curl -fsSL "https://raw.githubusercontent.com/storytold/photocraft/v$1/Cargo.lock" -o Cargo.lock
 # Resolves now, keeping upstream's versions and dropping what this crate does not use.
 cargo metadata --format-version 1 > /dev/null
 echo "$version"
