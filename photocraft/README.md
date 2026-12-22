@@ -129,8 +129,8 @@ release locally, run `photocraft/bump.sh 0.14.0` first (and don't commit what it
 
 ## Releasing
 
-**Releases need no commits.** Every day `photocraft-release.yml` lists the upstream stable releases from 0.11.1
-on that are at least 24 hours old and have no `photocraft-v<version>` release here yet
+**Releases need no commits.** Every day `photocraft-release.yml` lists the upstream stable releases from
+`MIN_VERSION` (set in that workflow) on that are at least 24 hours old and have no `photocraft-v<version>` release here yet
 (`photocraft/missing-releases.sh`). For each, it checks out `main`, applies `photocraft/bump.sh <version>` to the
 checkout, builds, and creates the release with the `.tgz` attached; the tag is made at that `main` commit
 (`photocraft/release.sh`). `main` keeps whatever PhotoCraft version `Cargo.toml` names; that's only what CI and
@@ -141,8 +141,9 @@ it goes out. Run the workflow by hand from the Actions tab to release now, optio
 the 24-hour wait.
 
 **A packaging fix** (the wrapper, the build, the licence files): fix it on `main` and raise `photocraft/REVISION`
-in the same change. The next run releases every version from 0.11.1 again at the new revision, e.g. `0.14.0`
-at revision 2 as `photocraft-v0.14.2`, because none of them has a release at that revision yet.
+in the same change. The next run releases every version from `MIN_VERSION` on again at the new revision, e.g.
+`0.24.6` at revision 2 as `photocraft-v0.24.602`, because none of them has a release at that revision yet. Raise
+`MIN_VERSION` too to leave older versions at their last revision.
 
 Turn on immutable releases in the repository settings, so a published file can't be replaced under a lockfile
 that pins its checksum.
