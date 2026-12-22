@@ -1,63 +1,141 @@
 //! A PhotoCraft session in the browser: open a file from its bytes, run any engine
-//! command by id, and get the active document's composite.
+//! command by id, and draw the active document to a canvas.
 
+mod gpu;
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use gpu::Gpu;
+use photocraft_doc::Document;
 use photocraft_engine::{Session, file_cmds};
-use serde_json::json;
 use wasm_bindgen::prelude::*;
+use web_sys::{ImageData, OffscreenCanvas, OffscreenCanvasRenderingContext2d};
 
 fn err(e: impl std::fmt::Display) -> JsError {
     JsError::new(&e.to_string())
 }
 
+enum Renderer {
+    Gpu(Gpu),
+    Cpu(OffscreenCanvasRenderingContext2d),
+}
+
+/// A PhotoCraft session that draws to its own canvas. Make one with `Editor.create(canvas)`.
 #[wasm_bindgen]
 pub struct Editor {
-    s: Session,
-    /// The last `render`, owned here so JS can read it in place.
-    frame: Vec<u8>,
+    session: Session,
+    canvas: OffscreenCanvas,
+    /// Shared with a running `restore`, which must not borrow the editor while it waits.
+    renderer: Rc<RefCell<Renderer>>,
 }
 
 #[wasm_bindgen]
 impl Editor {
-    #[wasm_bindgen(constructor)]
-    pub fn new() -> Editor {
-        Editor { s: Session::new(), frame: Vec::new() }
+    /// Makes an editor that draws to `canvas`, with WebGPU when the browser gives a device and on
+    /// the CPU otherwise. The canvas must not have a context yet, and belongs to the editor from
+    /// now on: `draw` also sets its size.
+    pub async fn create(canvas: OffscreenCanvas) -> Result<Editor, JsError> {
+        let renderer = match Gpu::create(&canvas).await {
+            Ok(gpu) => Renderer::Gpu(gpu),
+            Err(_) => {
+                let context = canvas.get_context("2d").ok().flatten();
+                Renderer::Cpu(context.ok_or_else(|| err("the canvas already has another context"))?.unchecked_into())
+            }
+        };
+        Ok(Editor { session: Session::new(), canvas, renderer: Rc::new(RefCell::new(renderer)) })
+    }
+
+    /// What draws to the canvas. Set by `create`; it never changes.
+    #[wasm_bindgen(getter, unchecked_return_type = "\"webgpu\" | \"cpu\"")]
+    pub fn renderer(&self) -> String {
+        match *self.renderer.borrow() {
+            Renderer::Gpu(_) => "webgpu".into(),
+            Renderer::Cpu(_) => "cpu".into(),
+        }
     }
 
     /// Opens a file and makes it the active document. It's decoded by `name`'s extension, or by
     /// `ext` when given. Returns `{ document, color, warnings }`.
     #[wasm_bindgen(js_name = openBytesAs)]
     pub fn open_bytes_as(&mut self, name: &str, bytes: &[u8], ext: Option<String>) -> Result<JsValue, JsError> {
-        to_js(&file_cmds::open_bytes_as(&mut self.s, name, bytes, ext.as_deref(), None).map_err(err)?)
+        let opened = file_cmds::open_bytes_as(&mut self.session, name, bytes, ext.as_deref(), None);
+        self.release_closed();
+        to_js(&opened.map_err(err)?)
     }
 
     /// Runs an engine command by id, e.g. `execute("image.imageSize", { width: 1600 })`.
     pub fn execute(&mut self, id: &str, params: JsValue) -> Result<JsValue, JsError> {
         let params = if params.is_undefined() { "{}".into() } else { String::from(js_sys::JSON::stringify(&params).map_err(|_| err("params are not JSON"))?) };
-        to_js(&self.s.execute(id, serde_json::from_str(&params)?).map_err(err)?)
+        let result = self.session.execute(id, serde_json::from_str(&params)?);
+        self.release_closed();
+        to_js(&result.map_err(err)?)
     }
 
-    /// Composites the active document into the frame, straight RGBA8. Returns `{ width, height }`.
+    /// Composites the active document to the canvas and sizes the canvas to it. Clears the canvas
+    /// when no document is open.
+    ///
+    /// Throws an error whose `name` is `"DeviceLostError"` when the GPU device is lost: await
+    /// `restore()`, then draw again.
     // shortcut: values go out unconverted, right for sRGB documents only; CMYK or other profiles
     // need photocraft_engine::display_color, once a caller has such documents.
-    pub fn render(&mut self) -> Result<JsValue, JsError> {
-        let doc = &self.s.active().ok_or_else(|| err("no document"))?.doc;
-        let img = photocraft_compose::flatten(doc).to_rgba8();
-        self.frame = img.pixels;
-        to_js(&json!({ "width": img.width, "height": img.height }))
+    pub fn draw(&mut self) -> Result<(), JsValue> {
+        let doc = self.session.active().map(|d| &*d.doc);
+        match &mut *self.renderer.borrow_mut() {
+            Renderer::Gpu(gpu) => gpu.draw(doc),
+            Renderer::Cpu(context) => {
+                let Some(doc) = doc else {
+                    context.clear_rect(0., 0., self.canvas.width().into(), self.canvas.height().into());
+                    return Ok(());
+                };
+                let image = composite(doc)?;
+                // Setting a size, even the same one, reallocates the canvas.
+                if (self.canvas.width(), self.canvas.height()) != (image.width(), image.height()) {
+                    self.canvas.set_width(image.width());
+                    self.canvas.set_height(image.height());
+                }
+                context.put_image_data(&image, 0., 0.)
+            }
+        }
     }
 
-    /// Where the last frame starts in wasm memory, for a view on it without a copy. It stays put
-    /// until the next `render`, but a view must be made after every call: growing the memory
-    /// detaches its old buffer.
-    #[wasm_bindgen(js_name = framePtr)]
-    pub fn frame_ptr(&self) -> *const u8 {
-        self.frame.as_ptr()
+    /// Composites the active document on the CPU and returns a copy of its pixels, straight
+    /// (not premultiplied) RGBA8. Doesn't touch the canvas. Throws when no document is open.
+    #[wasm_bindgen(js_name = readPixels)]
+    pub fn read_pixels(&self) -> Result<ImageData, JsValue> {
+        composite(&self.session.active().ok_or_else(|| err("no document"))?.doc)
     }
 
-    #[wasm_bindgen(js_name = frameLen)]
-    pub fn frame_len(&self) -> usize {
-        self.frame.len()
+    /// Gets a new GPU device for the same canvas after `draw` threw a `"DeviceLostError"`. Open
+    /// documents are kept; call `draw()` afterwards. Rejects when the browser gives no device, and
+    /// can then be called again. Does nothing when `renderer` is `"cpu"`.
+    #[wasm_bindgen(unchecked_return_type = "Promise<void>")]
+    pub fn restore(&self) -> js_sys::Promise {
+        let (canvas, renderer) = (self.canvas.clone(), self.renderer.clone());
+        wasm_bindgen_futures::future_to_promise(async move {
+            if matches!(*renderer.borrow(), Renderer::Gpu(_)) {
+                let gpu = Gpu::create(&canvas).await?;
+                *renderer.borrow_mut() = Renderer::Gpu(gpu);
+            }
+            Ok(JsValue::UNDEFINED)
+        })
     }
+}
+
+impl Editor {
+    /// Drops the GPU textures of documents that are no longer open.
+    fn release_closed(&self) {
+        if let Renderer::Gpu(gpu) = &mut *self.renderer.borrow_mut() {
+            let docs = self.session.documents();
+            gpu.compositor.retain_docs(|id| docs.iter().any(|d| d.doc.id == id));
+        }
+    }
+}
+
+/// The CPU composite, copied out of wasm memory.
+fn composite(doc: &Document) -> Result<ImageData, JsValue> {
+    let image = photocraft_compose::flatten(doc).to_rgba8();
+    ImageData::new_with_js_u8_clamped_array_and_sh(&js_sys::Uint8ClampedArray::from(&image.pixels[..]), image.width, image.height)
 }
 
 fn to_js(v: &serde_json::Value) -> Result<JsValue, JsError> {

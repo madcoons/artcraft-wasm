@@ -24,7 +24,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  MIN_VERSION: "0.11.1"
+  MIN_VERSION: "0.24.6"
   # Time for upstream to pull a bad release before we package it.
   MIN_AGE_HOURS: "24"
 

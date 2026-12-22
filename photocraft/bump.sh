@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Points the package at upstream PhotoCraft <version> (e.g. 0.14.0): both photocraft tags become v<version>
+# Points the package at upstream PhotoCraft <version> (e.g. 0.14.0): every photocraft tag becomes v<version>
 # and `version` becomes its package version (package-version.sh). Prints that version.
 # Cargo.lock is replaced with upstream's at that tag, so the build uses the dependency versions upstream
 # built with; the committed lock is for the committed tag and can conflict with a newer release.

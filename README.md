@@ -7,7 +7,7 @@ and is released from tags named after it.
 
 | Package | Folder | What it is |
 |---|---|---|
-| `@madcoons/photocraft-wasm` | [photocraft](photocraft) | The [PhotoCraft](https://github.com/storytold/photocraft) image engine: open a file, run engine commands, read the composite |
+| `@madcoons/photocraft-wasm` | [photocraft](photocraft) | The [PhotoCraft](https://github.com/storytold/photocraft) image engine: open a file, run engine commands, draw the composite to a canvas |
 
 Packages are attached to [GitHub releases](https://github.com/madcoons/artcraft-wasm/releases) as `.tgz` files;
 install one by its release URL. See each package's README for its API, versions and how to release it.
