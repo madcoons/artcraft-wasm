@@ -1,6 +1,6 @@
 [package]
 name = "photocraft-wasm"
-description = "The PhotoCraft image engine compiled to WebAssembly: open a file, run engine commands, read the composite"
+description = "The PhotoCraft image engine compiled to WebAssembly: open a file, run engine commands, draw the composite to a canvas"
 # A placeholder: releases set it with bump.sh, from the upstream version and the packaging revision in
 # REVISION (package-version.sh). The photocraft tags below are what CI and local builds use.
 version = "0.0.0"
@@ -13,14 +13,47 @@ publish = false
 crate-type = ["cdylib"]
 
 [dependencies]
-photocraft-engine = { git = "https://github.com/storytold/photocraft", tag = "v0.11.1" }
-photocraft-compose = { git = "https://github.com/storytold/photocraft", tag = "v0.11.1" }
+photocraft-engine = { git = "https://github.com/storytold/photocraft", tag = "v0.24.6" }
+photocraft-compose = { git = "https://github.com/storytold/photocraft", tag = "v0.24.6" }
+photocraft-doc = { git = "https://github.com/storytold/photocraft", tag = "v0.24.6" }
+photocraft-gpu = { git = "https://github.com/storytold/photocraft", tag = "v0.24.6" }
+# The major version photocraft-gpu uses: they share the device.
+wgpu = { version = "30", default-features = false, features = ["std", "wgsl", "webgpu"] }
 serde_json = "1"
 js-sys = "0.3"
 wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+web-sys = { version = "0.3", features = ["ImageData", "OffscreenCanvas", "OffscreenCanvasRenderingContext2d"] }
 
 [profile.release]
-# Speed over size: a render composites the whole document on one thread.
+# Speed over size: without WebGPU, a draw composites the whole document on one thread.
 opt-level = 3
 lto = "thin"
 codegen-units = 1
+
+[patch.crates-io]
+krilla = { git = "https://github.com/storytold/craft-libs", rev = "5645472602bd6021c93542c3706c83d58ee1795d" }
+hayro = { git = "https://github.com/storytold/craft-libs", rev = "5645472602bd6021c93542c3706c83d58ee1795d" }
+hayro-interpret = { git = "https://github.com/storytold/craft-libs", rev = "5645472602bd6021c93542c3706c83d58ee1795d" }
+hayro-syntax = { git = "https://github.com/storytold/craft-libs", rev = "5645472602bd6021c93542c3706c83d58ee1795d" }
+hayro-jbig2 = { git = "https://github.com/storytold/craft-libs", rev = "5645472602bd6021c93542c3706c83d58ee1795d" }
+hayro-cmap = { git = "https://github.com/storytold/craft-libs", rev = "5645472602bd6021c93542c3706c83d58ee1795d" }
+hayro-postscript = { git = "https://github.com/storytold/craft-libs", rev = "5645472602bd6021c93542c3706c83d58ee1795d" }
+linesweeper = { git = "https://github.com/storytold/craft-libs", rev = "5645472602bd6021c93542c3706c83d58ee1795d" }
+vello_common = { git = "https://github.com/storytold/craft-libs", rev = "5645472602bd6021c93542c3706c83d58ee1795d" }
+vello_cpu = { git = "https://github.com/storytold/craft-libs", rev = "5645472602bd6021c93542c3706c83d58ee1795d" }
+ecolor = { git = "https://github.com/storytold/egui.git", rev = "c4550042e06a4bb43b2c453464b21e247e295dff" }
+emath = { git = "https://github.com/storytold/egui.git", rev = "c4550042e06a4bb43b2c453464b21e247e295dff" }
+epaint = { git = "https://github.com/storytold/egui.git", rev = "c4550042e06a4bb43b2c453464b21e247e295dff" }
+epaint_default_fonts = { git = "https://github.com/storytold/egui.git", rev = "c4550042e06a4bb43b2c453464b21e247e295dff" }
+egui = { git = "https://github.com/storytold/egui.git", rev = "c4550042e06a4bb43b2c453464b21e247e295dff" }
+egui-winit = { git = "https://github.com/storytold/egui.git", rev = "c4550042e06a4bb43b2c453464b21e247e295dff" }
+egui-wgpu = { git = "https://github.com/storytold/egui.git", rev = "c4550042e06a4bb43b2c453464b21e247e295dff" }
+egui_glow = { git = "https://github.com/storytold/egui.git", rev = "c4550042e06a4bb43b2c453464b21e247e295dff" }
+egui_extras = { git = "https://github.com/storytold/egui.git", rev = "c4550042e06a4bb43b2c453464b21e247e295dff" }
+egui_kittest = { git = "https://github.com/storytold/egui.git", rev = "c4550042e06a4bb43b2c453464b21e247e295dff" }
+egui_system_font_provider = { git = "https://github.com/storytold/egui.git", rev = "c4550042e06a4bb43b2c453464b21e247e295dff" }
+eframe = { git = "https://github.com/storytold/egui.git", rev = "c4550042e06a4bb43b2c453464b21e247e295dff" }
+egui_demo_lib = { git = "https://github.com/storytold/egui.git", rev = "c4550042e06a4bb43b2c453464b21e247e295dff" }
+egui_inspection = { git = "https://github.com/storytold/egui.git", rev = "c4550042e06a4bb43b2c453464b21e247e295dff" }
+winit = { git = "https://github.com/storytold/winit.git", rev = "3fd7ae64762f82a73b78bd24f453f82c4291067d" }
