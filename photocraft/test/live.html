@@ -1,0 +1,190 @@
+<!doctype html>
+<!-- Checks live smart objects in a browser with WebGPU. Build the package, serve photocraft/ and open test/live.html;
+     add ?bench to time frames too. -->
+<title>Live smart objects</title>
+<canvas id="canvas" style="max-width: 100%"></canvas>
+<pre id="out"></pre>
+<script type="module">
+import init, { Editor } from "../pkg/photocraft_wasm.js";
+
+const out = document.getElementById("out");
+const results = (window.results = []);
+function check(name, ok, detail) {
+  results.push({ name, ok, detail });
+  out.textContent += `${ok ? "ok  " : "FAIL"} ${name} ${JSON.stringify(detail) ?? ""}\n`;
+}
+
+function artwork(width, height, text) {
+  const canvas = new OffscreenCanvas(width, height);
+  const c = canvas.getContext("2d");
+  const g = c.createLinearGradient(0, 0, width, height);
+  g.addColorStop(0, "#d33"), g.addColorStop(0.5, "#3d5"), g.addColorStop(1, "#35d");
+  c.fillStyle = g;
+  c.fillRect(0, 0, width, height);
+  c.fillStyle = "#fff";
+  c.font = `${height / 5}px sans-serif`;
+  c.fillText(text, width / 10, height / 2);
+  return canvas;
+}
+
+await init();
+const target = document.getElementById("canvas").transferControlToOffscreen();
+const editor = (window.editor = await Editor.create(target));
+const run = (id, params = {}) => editor.execute(id, params);
+
+// The canvas holds a frame only until the task ends, so read it straight after drawing.
+function draw() {
+  editor.draw();
+  const c = new OffscreenCanvas(target.width, target.height).getContext("2d");
+  c.drawImage(target, 0, 0);
+  return c.getImageData(0, 0, target.width, target.height);
+}
+const pixel = (image, x, y) => [...image.data.slice((y * image.width + x) * 4, (y * image.width + x) * 4 + 4)];
+const near = (a, b, by = 3) => a.every((v, i) => Math.abs(v - b[i]) <= by);
+function difference(a, b) {
+  let sum = 0, over = 0, max = 0;
+  for (let i = 0; i < a.data.length; i++) {
+    const d = Math.abs(a.data[i] - b.data[i]);
+    sum += d, over += d > 24, max = Math.max(max, d);
+  }
+  return { mean: +(sum / a.data.length).toFixed(3), over: +(over / a.data.length).toFixed(5), max };
+}
+function throws(name, f, match) {
+  try { f(); check(name, false, "didn't throw"); } catch (e) { check(name, match.test(String(e)), String(e)); }
+}
+
+/** A document of one image, whose copy is a smart object in the middle, under a Multiply fill. */
+async function open(width, height, name = "ORIGINAL") {
+  const art = artwork(width, height, name);
+  editor.openBytesAs(`${name}.png`, new Uint8Array(await (await art.convertToBlob()).arrayBuffer()));
+  run("layer.new.layerViaCopy");
+  run("layer.smartObjects.convertToSmartObject");
+  const smart = run("document.inspect").layers.find((l) => l.kind === "Smart Object").id;
+  run("layer.newFillLayer.solidColor", { color: "#80c0ff" });
+  run("layer.setProps", { blend: "Multiply" });
+  run("layer.select", { layer: smart });
+  return { art, smart };
+}
+const transform = (layer, quad) => run("edit.transform", { layer, quad });
+
+try {
+  check("renderer is webgpu", editor.renderer === "webgpu", editor.renderer);
+  const W = 1200, H = 900;
+  const { art, smart } = await open(W, H);
+
+  const placements = {
+    identity: null,
+    affine: [[200, 100], [900, 200], [850, 725], [150, 625]],
+    perspective: [[250, 150], [900, 50], [1000, 800], [150, 600]],
+  };
+  for (const [name, quad] of Object.entries(placements)) {
+    if (quad) transform(smart, quad);
+    editor.setLiveSource(smart, undefined);
+    const own = draw();
+    editor.setLiveSource(smart, art);
+    const d = difference(own, draw());
+    // The same contents, placed by the engine and by the GPU, with different resampling.
+    check(`${name}: matches the engine's placement`, d.mean < 0.5 && d.over < 0.005 && (quad || d.max <= 2), d);
+  }
+
+  const live = new OffscreenCanvas(400, 300);
+  const c = live.getContext("2d");
+  const paint = (color) => ((c.fillStyle = color), c.clearRect(0, 0, 400, 300), c.fillRect(0, 0, 400, 300));
+  editor.setLiveSource(smart, live);
+  // Multiplied by #80c0ff.
+  for (const [color, want] of [["#ff0000", [128, 0, 0, 255]], ["#00ff00", [0, 192, 0, 255]], ["#0000ff", [0, 0, 255, 255]], ["#ffffff", [128, 192, 255, 255]]]) {
+    paint(color);
+    const got = pixel(draw(), 600, 400);
+    check(`frame ${color} shows through the Multiply layer`, near(got, want), got);
+  }
+
+  const under = pixel(draw(), 20, 20);
+  c.clearRect(0, 0, 400, 300);
+  editor.setLiveSource(smart, live);
+  const clear = draw();
+  run("layer.setProps", { layer: smart, visible: false });
+  const hidden = draw();
+  run("layer.setProps", { layer: smart, visible: true });
+  check("a transparent canvas shows the layers below", difference(clear, hidden).max <= 1, difference(clear, hidden));
+  check("pixels outside the smart object stay", near(pixel(clear, 20, 20), under, 1), under);
+
+  paint("rgba(255, 0, 0, 0.5)");
+  const below = pixel(hidden, 600, 400);
+  const half = pixel(draw(), 600, 400);
+  check("half transparent canvas blends", near(half, [(128 + below[0]) / 2, below[1] / 2, below[2] / 2, 255], 4), { half, below });
+
+  const gl = new OffscreenCanvas(256, 256);
+  const g = gl.getContext("webgl2");
+  editor.setLiveSource(smart, gl);
+  g.clearColor(1, 1, 0, 1), g.clear(g.COLOR_BUFFER_BIT);
+  check("WebGL canvas", near(pixel(draw(), 600, 400), [128, 192, 0, 255]), pixel(draw(), 600, 400));
+
+  paint("#ff0000");
+  editor.setLiveSource(smart, live);
+  transform(smart, [[0, 0], [300, 0], [300, 300], [0, 300]]);
+  let moved = draw();
+  check("follows an edit of the smart object", near(pixel(moved, 150, 150), [128, 0, 0, 255]) && !near(pixel(moved, 600, 400), [128, 0, 0, 255]), [pixel(moved, 150, 150), pixel(moved, 600, 400)]);
+  run("edit.undo");
+  check("follows undo", near(pixel(draw(), 600, 400), [128, 0, 0, 255]), pixel(draw(), 600, 400));
+
+  run("layer.layerStyle.dropShadow", { layer: smart, size: 2, distance: 40, opacity: 100, angle: 90 });
+  const shadowed = draw();
+  paint("#00ff00");
+  check("with a drop shadow the frame still updates", near(pixel(shadowed, 600, 400), [128, 0, 0, 255]) && near(pixel(draw(), 600, 400), [0, 192, 0, 255]), [pixel(shadowed, 600, 400), pixel(draw(), 600, 400)]);
+  run("edit.undo");
+
+  run("layer.select", { layer: smart });
+  run("layer.new.groupFromLayers");
+  paint("#0000ff");
+  check("inside a group", near(pixel(draw(), 600, 400), [0, 0, 255, 255]), pixel(draw(), 600, 400));
+  run("edit.undo");
+
+  await editor.restore();
+  paint("#ffffff");
+  check("survives restore()", near(pixel(draw(), 600, 400), [128, 192, 255, 255]), pixel(draw(), 600, 400));
+
+  throws("unknown layer", () => editor.setLiveSource(999999, live), /no layer/);
+  throws("not a smart object", () => editor.setLiveSource(run("document.inspect").layers.find((l) => l.id !== smart).id, live), /not a smart object/);
+  editor.setLiveSource(smart, new OffscreenCanvas(10, 10));
+  throws("canvas without a context", () => editor.draw(), /Error/);
+  editor.setLiveSource(smart, live);
+  paint("#ff0000");
+  check("draws again after that", near(pixel(draw(), 600, 400), [128, 0, 0, 255]), pixel(draw(), 600, 400));
+
+  run("layer.select", { layer: smart });
+  run("filter.blur.gaussianBlur", { radius: 3 });
+  throws("smart filters", () => editor.setLiveSource(smart, live), /smart filters/);
+  check("shows its own pixels with a smart filter", !near(pixel(draw(), 600, 400), [128, 0, 0, 255]), pixel(draw(), 600, 400));
+  run("edit.undo");
+
+  if (location.search.includes("bench")) {
+    for (const [w, h, extra] of [[2000, 1500, 0], [4000, 3000, 0], [4000, 3000, 10]]) {
+      const doc = await open(w, h, `BENCH ${w} ${extra}`);
+      for (let i = 0; i < extra; i++) run("layer.new.layerViaCopy");
+      transform(doc.smart, [[w * 0.2, h * 0.2], [w * 0.8, h * 0.1], [w * 0.75, h * 0.8], [w * 0.15, h * 0.7]]);
+      const source = new OffscreenCanvas(2048, 1536);
+      const s = source.getContext("webgl2");
+      editor.setLiveSource(doc.smart, source);
+      // Reading one pixel back waits for the GPU, so frames can't pile up unmeasured.
+      const probe = new OffscreenCanvas(1, 1).getContext("2d", { willReadFrequently: true });
+      const frame = (i) => {
+        s.clearColor((i % 60) / 60, 0.5, 0.5, 1), s.clear(s.COLOR_BUFFER_BIT);
+        const t = performance.now();
+        editor.draw();
+        const cpu = performance.now() - t;
+        probe.drawImage(target, 0, 0, 1, 1, 0, 0, 1, 1), probe.getImageData(0, 0, 1, 1);
+        return [cpu, performance.now() - t];
+      };
+      for (let i = 0; i < 10; i++) frame(i), await new Promise((r) => setTimeout(r));
+      const times = [];
+      for (let i = 0; i < 60; i++) times.push(frame(i)), await new Promise((r) => setTimeout(r));
+      const median = (k) => +times.map((t) => t[k]).sort((a, b) => a - b)[30].toFixed(2);
+      const p95 = +times.map((t) => t[1]).sort((a, b) => a - b)[57].toFixed(2);
+      check(`bench ${w}x${h}, ${3 + extra} layers`, true, { cpuMs: median(0), frameMs: median(1), p95 });
+    }
+  }
+} catch (e) {
+  check("ran to the end", false, String(e.stack ?? e));
+}
+check("done", results.every((r) => r.ok), `${results.filter((r) => !r.ok).length} failed`);
+</script>

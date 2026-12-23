@@ -1,14 +1,14 @@
 name: Build PhotoCraft
 
 # Builds and packs photocraft/, for one upstream PhotoCraft version when given (bump.sh on the checkout,
-# nothing committed) or as Cargo.toml has it. Called by ci.yml and photocraft-release.yml; uploads the
+# nothing committed) or the one in PHOTOCRAFT_VERSION. Called by ci.yml and photocraft-release.yml; uploads the
 # .tgz as photocraft-package-<version> (photocraft-package without a version).
 
 on:
   workflow_call:
     inputs:
       photocraft-version:
-        description: "Upstream PhotoCraft version, e.g. 0.14.0 (empty: the one in Cargo.toml)"
+        description: "Upstream PhotoCraft version, e.g. 0.14.0 (empty: the one in photocraft/PHOTOCRAFT_VERSION)"
         type: string
         default: ""
 
@@ -30,7 +30,8 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             photocraft/target
-          key: photocraft-cargo-${{ hashFiles('photocraft/rust-toolchain.toml', 'photocraft/Cargo.toml', 'photocraft/Cargo.lock') }}
+            photocraft/upstream
+          key: photocraft-cargo-${{ hashFiles('photocraft/rust-toolchain.toml', 'photocraft/Cargo.toml', 'photocraft/Cargo.lock', 'photocraft/PHOTOCRAFT_VERSION', 'photocraft/upstream.patch') }}
           restore-keys: photocraft-cargo-
       # rustup is on the runner; rust-toolchain.toml makes it install the pinned compiler and target.
       - run: photocraft/build.sh

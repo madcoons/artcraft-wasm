@@ -53,11 +53,39 @@ editor.draw();
 | `openBytesAs(name, bytes, ext?)` | Opens a file and makes it the active document. Decoded by `name`'s extension, or by `ext`. Returns `{ document, color, warnings }`. |
 | `execute(id, params)` | Runs an engine command by id with JSON params and returns its JSON result. The commands are PhotoCraft's (`photocraft-cli` lists them). |
 | `draw()` | Composites the active document to the canvas and sizes the canvas to it. Clears the canvas when no document is open. |
+| `setLiveSource(layer, canvas?)` | Draws `canvas`, an `OffscreenCanvas`, in place of a smart object's contents; without one, shows the contents again. See below. |
 | `readPixels()` | The active document as `ImageData` (straight RGBA8), composited on the CPU: exact and slow, for tests and export. |
 | `restore()` | Gets a new GPU device after the old one was lost. See below. |
 | `free()` | Releases the editor, its documents and its GPU memory. A closed document's GPU memory (`file.close`) is released too, once JavaScript collects its garbage. |
 
 `create` and `restore` return promises; everything else is synchronous.
+
+### Live smart objects
+
+Another engine can render a smart object's contents while PhotoCraft composites the document around it, with its
+masks, blend modes, clipping and the layers above:
+
+```ts
+editor.setLiveSource(42, engineCanvas); // a smart object's layer id, and an OffscreenCanvas
+
+function frame() {
+  engine.render(); // 2D, WebGL or WebGPU, drawing to engineCanvas
+  editor.draw(); // in the same task: a WebGL or WebGPU canvas loses its frame when the task ends
+  requestAnimationFrame(frame);
+}
+```
+
+- **Every `draw()` takes the canvas's current frame**, straight on the GPU. The canvas is stretched to the smart
+  object's contents, so give it their aspect ratio and about the size they have in the document: much larger
+  shimmers, much smaller blurs.
+- **It follows the smart object's transform**, including perspective, and later edits and undo.
+- **It needs WebGPU.** `setLiveSource` throws when `renderer` is `"cpu"`. A document WebGPU can't composite shows
+  the smart object's own pixels, as `readPixels()` always does.
+- **No warps, frames or visible smart filters.** `setLiveSource` throws for those; a smart object that gets one later
+  shows its own pixels until it's gone.
+- **Layer effects follow the contents' box**, not what's transparent in the canvas.
+- **An engine in another thread** can send an `ImageBitmap` each frame: put it in an `OffscreenCanvas` with a
+  `bitmaprenderer` context (`transferFromImageBitmap`) and make that the live source.
 
 ### When the GPU device is lost
 
@@ -115,6 +143,16 @@ number (`photocraft/package-version.sh`): at revision 1, PhotoCraft 0.11.1 is `0
 The revision is ours, not upstream's: it counts packagings of the same PhotoCraft code, and lives in
 `photocraft/REVISION` (1-99), the only place it's set.
 
+## The PhotoCraft patch
+
+Live smart objects need a hook PhotoCraft doesn't have: `Compositor::set_external_layers`, which draws a layer from
+the caller's texture. `upstream.patch` adds it. `upstream.sh` clones PhotoCraft at the version in
+`PHOTOCRAFT_VERSION` into `upstream/` (not committed) and applies the patch; `build.sh` and `bump.sh` run it.
+
+When a new PhotoCraft version changes that code, `git apply` fails and the version isn't released. To fix it, resolve
+the patch in `upstream/` and save it with `git -C upstream diff > upstream.patch`, checking it against every version from
+`MIN_VERSION` on, as they all use the same patch.
+
 ## Building
 
 You need [rustup](https://rustup.rs) and Node.js. `rust-toolchain.toml` picks the compiler and adds the wasm
@@ -123,6 +161,10 @@ target.
 ```sh
 photocraft/build.sh   # writes photocraft/pkg/ and photocraft/madcoons-photocraft-wasm-0.0.0.tgz
 ```
+
+`test/live.html` checks live smart objects in a browser with WebGPU: serve this folder and open it after a build.
+CI doesn't run it.
+`test/demo.html` shows them, in a small scene or in a PSD you open.
 
 `Cargo.toml`'s `version` is a `0.0.0` placeholder, so a local build is never mistaken for a release. To build a
 release locally, run `photocraft/bump.sh 0.14.0` first (and don't commit what it changes).
@@ -133,7 +175,7 @@ release locally, run `photocraft/bump.sh 0.14.0` first (and don't commit what it
 `MIN_VERSION` (set in that workflow) on that are at least 24 hours old and have no `photocraft-v<version>` release here yet
 (`photocraft/missing-releases.sh`). For each, it checks out `main`, applies `photocraft/bump.sh <version>` to the
 checkout, builds, and creates the release with the `.tgz` attached; the tag is made at that `main` commit
-(`photocraft/release.sh`). `main` keeps whatever PhotoCraft version `Cargo.toml` names; that's only what CI and
+(`photocraft/release.sh`). `main` keeps whatever version `PHOTOCRAFT_VERSION` names; that's only what CI and
 local builds use.
 
 If a version fails to build, it isn't released and the next day's run tries it again; fix the code on `main` and

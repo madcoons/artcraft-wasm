@@ -4,6 +4,8 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
+./upstream.sh
+
 # wasm-pack fetches the wasm-bindgen CLI that matches Cargo.lock.
 npx --yes wasm-pack@0.15.0 build --release --target web --scope madcoons --out-dir pkg
 
