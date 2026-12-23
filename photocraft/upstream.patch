@@ -1,0 +1,73 @@
+diff --git a/crates/gpu/src/cells.rs b/crates/gpu/src/cells.rs
+index af534f9..71c5aef 100644
+--- a/crates/gpu/src/cells.rs
++++ b/crates/gpu/src/cells.rs
+@@ -212,7 +212,14 @@ impl Compositor {
+ 
+         // Per-pass texture bind groups (chunk-independent: pool slots are reused per chunk).
+         let dummy = &self.kit.dummy;
+-        let resident_views: Vec<&wgpu::TextureView> = bound.keys.iter().map(|k| self.residents.get(k).map_or(dummy, |r| &r.view)).collect();
++        let resident_views: Vec<&wgpu::TextureView> = bound
++            .keys
++            .iter()
++            .map(|k| match self.external.get(&k.0) {
++                Some((view, _)) if k.1 == plan::Role::Content => view,
++                _ => self.residents.get(k).map_or(dummy, |r| &r.view),
++            })
++            .collect();
+         let mut bg1 = Vec::with_capacity(plan.passes.len());
+         for (i, p) in plan.passes.iter().enumerate() {
+             if i < first_pass || !live[i] || p.kernel.entry().is_none() {
+@@ -525,6 +532,11 @@ impl Compositor {
+         region: Rect,
+         stats: &mut Stats,
+     ) -> Option<(ResKey, [i32; 4])> {
++        if key.1 == plan::Role::Content
++            && let Some((_, r)) = self.external.get(&key.0)
++        {
++            return Some((key, [r.x0, r.y0, r.width() as i32, r.height() as i32]));
++        }
+         // An earlier page of this cell didn't fit: the refresh ends after the cell anyway.
+         if region.is_empty() || self.layer_alloc.is_some() {
+             return None;
+diff --git a/crates/gpu/src/lib.rs b/crates/gpu/src/lib.rs
+index 7de3489..3399a96 100644
+--- a/crates/gpu/src/lib.rs
++++ b/crates/gpu/src/lib.rs
+@@ -72,6 +72,8 @@ pub struct Compositor {
+     kit: Kit,
+     pool: Vec<(wgpu::Texture, wgpu::TextureView)>,
+     residents: HashMap<ResKey, Resident>,
++    /// Layers drawn from a caller's texture (see [`Compositor::set_external_layers`]).
++    external: HashMap<LayerId, (wgpu::TextureView, Rect)>,
+     fx: HashMap<FxKey, FxEntry>,
+     prefix: prefix::Prefix,
+     /// The stack above a repeatedly edited layer, cached as three renders of it.
+diff --git a/crates/gpu/src/setup.rs b/crates/gpu/src/setup.rs
+index e0b9ee2..57935ec 100644
+--- a/crates/gpu/src/setup.rs
++++ b/crates/gpu/src/setup.rs
+@@ -144,6 +144,7 @@ impl Compositor {
+             kit,
+             pool: Vec::new(),
+             residents: HashMap::new(),
++            external: HashMap::new(),
+             fx: HashMap::new(),
+             prefix: prefix::Prefix::default(),
+             suffix: suffix::Suffix::default(),
+@@ -457,6 +458,15 @@ impl Compositor {
+         Ok(())
+     }
+ 
++    /// Draw the pixels of these layers from the caller's textures instead of their surfaces: each
++    /// is straight-alpha RGBA covering the document rect beside it. Replaces the previous set.
++    /// A layer still needs a surface: its tiles say where the layer draws and shape its effects.
++    /// The composite caches compare documents, so change the layer in the document passed to
++    /// [`Compositor::render`] whenever its texture's contents change.
++    pub fn set_external_layers(&mut self, layers: impl IntoIterator<Item = (photocraft_doc::LayerId, (wgpu::TextureView, Rect))>) {
++        self.external = layers.into_iter().collect();
++    }
++
+     /// Drop GPU textures of a closed document.
+     pub fn forget_doc(&mut self, doc: DocId) {
+         self.residents.retain(|_, r| r.doc != doc);

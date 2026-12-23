@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Live smart object demo</title>
+<!-- A WebGL scene drawn inside a smart object. Build the package, serve photocraft/ and open test/demo.html. -->
+<style>
+  body { margin: 0; font: 15px/1.5 system-ui, sans-serif; background: #1d1f23; color: #e8e8ea; }
+  header { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; padding: 12px 16px; }
+  h1 { font-size: 17px; margin: 0 8px 0 0; }
+  button, select, input { font: inherit; }
+  #view { display: grid; justify-content: center; padding: 0 16px 16px; }
+  canvas { max-width: 100%; max-height: calc(100vh - 110px); }
+  #status { margin-left: auto; font-variant-numeric: tabular-nums; }
+</style>
+<header>
+  <h1>Live smart object</h1>
+  <button id="toggle" aria-pressed="true">Live: on</button>
+  <button id="place">Change perspective</button>
+  <label>Smart object <select id="layers"></select></label>
+  <label>Open a PSD <input id="file" type="file" accept=".psd,.psb"></label>
+  <span id="status" role="status">Loading the engine…</span>
+</header>
+<div id="view"><canvas id="canvas"></canvas></div>
+<script type="module">
+import init, { Editor } from "../pkg/photocraft_wasm.js";
+
+const $ = (id) => document.getElementById(id);
+const status = (text) => ($("status").textContent = text);
+
+// The other engine: a WebGL shader that knows nothing about PhotoCraft.
+const engine = new OffscreenCanvas(1024, 768);
+const gl = engine.getContext("webgl2");
+const program = gl.createProgram();
+for (const [type, source] of [
+  [gl.VERTEX_SHADER, `#version 300 es
+    void main() { gl_Position = vec4(vec2((gl_VertexID << 1) & 2, gl_VertexID & 2) * 2. - 1., 0, 1); }`],
+  [gl.FRAGMENT_SHADER, `#version 300 es
+    precision highp float;
+    uniform float t; uniform vec2 size; out vec4 color;
+    mat2 turn(float a) { return mat2(cos(a), -sin(a), sin(a), cos(a)); }
+    float scene(vec3 p) {
+      p.xz *= turn(t * .7); p.xy *= turn(t * .45);
+      vec2 q = vec2(length(p.xz) - 1.05, p.y);
+      float ring = length(q) - .38;
+      return min(ring + .04 * sin(9. * atan(p.z, p.x) + t * 3.), length(p) - .42);
+    }
+    void main() {
+      vec2 uv = (gl_FragCoord.xy * 2. - size) / size.y;
+      vec3 from = vec3(0, 0, -3.6), dir = normalize(vec3(uv, 1.9));
+      float d = 0.; bool hit = false;
+      for (int i = 0; i < 90; i++) { float s = scene(from + dir * d); if (s < .001) { hit = true; break; } d += s * .8; if (d > 8.) break; }
+      vec3 c = .5 + .5 * cos(vec3(0, 1.4, 2.6) + uv.y * 1.2 + uv.x + t * .5);
+      c = mix(c, vec3(1), .25);
+      if (hit) {
+        vec3 p = from + dir * d; vec2 e = vec2(.002, 0);
+        vec3 n = normalize(vec3(scene(p + e.xyy) - scene(p - e.xyy), scene(p + e.yxy) - scene(p - e.yxy), scene(p + e.yyx) - scene(p - e.yyx)));
+        vec3 light = normalize(vec3(-.6, .8, -.7));
+        c = (.5 + .5 * cos(vec3(3, 4.2, 5.6) + n * 1.6)) * (.25 + .85 * max(dot(n, light), 0.)) + pow(max(dot(reflect(dir, n), light), 0.), 40.);
+      }
+      color = vec4(c, 1);
+    }`],
+]) {
+  const shader = gl.createShader(type);
+  gl.shaderSource(shader, source), gl.compileShader(shader), gl.attachShader(program, shader);
+}
+gl.linkProgram(program), gl.useProgram(program);
+function resizeEngine(width, height) {
+  (engine.width = width), (engine.height = height);
+  gl.viewport(0, 0, width, height);
+  gl.uniform2f(gl.getUniformLocation(program, "size"), width, height);
+}
+resizeEngine(1024, 768);
+const time = gl.getUniformLocation(program, "t");
+const renderEngine = (ms) => (gl.uniform1f(time, ms / 1000), gl.drawArrays(gl.TRIANGLES, 0, 3));
+
+/** A wall with a floor, as PNG bytes. */
+async function room(w, h) {
+  const canvas = new OffscreenCanvas(w, h), c = canvas.getContext("2d");
+  const fill = (from, to, y0, y1) => {
+    const g = c.createLinearGradient(0, y0, 0, y1);
+    g.addColorStop(0, from), g.addColorStop(1, to), (c.fillStyle = g), c.fillRect(0, y0, w, y1 - y0);
+  };
+  fill("#d9d2c7", "#c3baac", 0, h * 0.82), fill("#f4f1ec", "#d8d3ca", h * 0.82, h * 0.85), fill("#8a6a4c", "#5d4530", h * 0.85, h);
+  return new Uint8Array(await (await canvas.convertToBlob()).arrayBuffer());
+}
+
+await init();
+const editor = await Editor.create($("canvas").transferControlToOffscreen());
+const run = (id, params = {}) => editor.execute(id, params);
+const smartObjects = (layers = run("document.inspect").layers) =>
+  layers.flatMap((l) => [...(l.kind === "Smart Object" ? [l] : []), ...smartObjects(l.children ?? [])]);
+
+let live = true, connected = 0, placed = 0;
+const quads = [
+  [[430, 170], [1130, 90], [1130, 790], [430, 690]],
+  [[400, 130], [1200, 130], [1200, 730], [400, 730]],
+  [[500, 100], [1190, 230], [1080, 780], [390, 640]],
+];
+
+function connect() {
+  const errors = [];
+  connected = 0;
+  for (const { id, name } of smartObjects()) {
+    const chosen = live && ["all", String(id)].includes($("layers").value);
+    try {
+      editor.setLiveSource(id, chosen ? engine : undefined);
+      connected += chosen;
+    } catch (e) {
+      errors.push(`${name}: ${e.message}`);
+    }
+  }
+  status(errors.join("; "));
+}
+function list() {
+  const all = smartObjects();
+  $("layers").replaceChildren(new Option(`All (${all.length})`, "all"), ...all.map((l) => new Option(l.name, l.id)));
+  connect();
+}
+
+if (editor.renderer !== "webgpu") {
+  status("This browser gave no WebGPU device; live smart objects need one.");
+} else {
+  editor.openBytesAs("room.png", await room(1600, 1000));
+  run("layer.new.layerViaCopy");
+  run("layer.smartObjects.convertToSmartObject");
+  const poster = smartObjects()[0].id;
+  run("layer.setProps", { layer: poster, name: "Poster" });
+  run("layer.layerStyle.dropShadow", { layer: poster, size: 30, distance: 22, opacity: 60, angle: 120 });
+  run("layer.newFillLayer.solidColor", { color: "#ffe2b8" });
+  run("layer.setProps", { blend: "Multiply", name: "Warm light" });
+  run("edit.transform", { layer: poster, quad: quads[0] });
+  list();
+
+  $("toggle").onclick = () => {
+    live = !live;
+    $("toggle").textContent = `Live: ${live ? "on" : "off"}`;
+    $("toggle").ariaPressed = live;
+    connect();
+  };
+  $("place").onclick = () => {
+    run("edit.undo");
+    run("edit.transform", { layer: poster, quad: quads[++placed % quads.length] });
+  };
+  $("layers").onchange = connect;
+  const open = async (name, file) => {
+    status("Opening…");
+    try {
+      editor.openBytesAs(name, new Uint8Array(await file.arrayBuffer()));
+      $("place").disabled = true; // its corners are for the demo document
+      resizeEngine(1024, 1024);
+      list();
+    } catch (e) {
+      status(e.message);
+    }
+  };
+  $("file").onchange = ({ target: { files: [file] } }) => file && open(file.name, file);
+  // ?psd=<url> opens a file from the start.
+  const psd = new URLSearchParams(location.search).get("psd");
+  if (psd) await open("file.psd", await fetch(psd));
+  window.editor = editor;
+
+  let frames = 0, since = performance.now();
+  requestAnimationFrame(function frame(now) {
+    requestAnimationFrame(frame);
+    renderEngine(now);
+    editor.draw();
+    frames++;
+    if (now - since > 1000) {
+      if (connected || !live) status(`${Math.round((frames * 1000) / (now - since))} fps`);
+      (frames = 0), (since = now);
+    }
+  });
+}
+</script>
+</html>

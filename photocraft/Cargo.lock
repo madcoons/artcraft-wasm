@@ -3058,7 +3058,6 @@ dependencies = [
 [[package]]
 name = "photocraft-algo"
 version = "0.24.6"
-source = "git+https://github.com/storytold/photocraft?tag=v0.24.6#3d66f4ef4448acd3ff969884df052d4b8cacf2f7"
 dependencies = [
  "craft",
  "craft-develop",
@@ -3077,7 +3076,6 @@ dependencies = [
 [[package]]
 name = "photocraft-color"
 version = "0.24.6"
-source = "git+https://github.com/storytold/photocraft?tag=v0.24.6#3d66f4ef4448acd3ff969884df052d4b8cacf2f7"
 dependencies = [
  "craft-cms",
  "craft-tracked",
@@ -3088,7 +3086,6 @@ dependencies = [
 [[package]]
 name = "photocraft-compose"
 version = "0.24.6"
-source = "git+https://github.com/storytold/photocraft?tag=v0.24.6#3d66f4ef4448acd3ff969884df052d4b8cacf2f7"
 dependencies = [
  "craft-cms",
  "flate2",
@@ -3103,7 +3100,6 @@ dependencies = [
 [[package]]
 name = "photocraft-doc"
 version = "0.24.6"
-source = "git+https://github.com/storytold/photocraft?tag=v0.24.6#3d66f4ef4448acd3ff969884df052d4b8cacf2f7"
 dependencies = [
  "craft-tracked",
  "craft-ui-macros",
@@ -3117,7 +3113,6 @@ dependencies = [
 [[package]]
 name = "photocraft-engine"
 version = "0.24.6"
-source = "git+https://github.com/storytold/photocraft?tag=v0.24.6#3d66f4ef4448acd3ff969884df052d4b8cacf2f7"
 dependencies = [
  "photocraft-engine-core",
  "photocraft-engine-paint",
@@ -3127,7 +3122,6 @@ dependencies = [
 [[package]]
 name = "photocraft-engine-core"
 version = "0.24.6"
-source = "git+https://github.com/storytold/photocraft?tag=v0.24.6#3d66f4ef4448acd3ff969884df052d4b8cacf2f7"
 dependencies = [
  "base64 0.22.1",
  "blake3",
@@ -3172,7 +3166,6 @@ dependencies = [
 [[package]]
 name = "photocraft-engine-paint"
 version = "0.24.6"
-source = "git+https://github.com/storytold/photocraft?tag=v0.24.6#3d66f4ef4448acd3ff969884df052d4b8cacf2f7"
 dependencies = [
  "craft-cms",
  "photocraft-algo",
@@ -3192,7 +3185,6 @@ dependencies = [
 [[package]]
 name = "photocraft-engine-vector"
 version = "0.24.6"
-source = "git+https://github.com/storytold/photocraft?tag=v0.24.6#3d66f4ef4448acd3ff969884df052d4b8cacf2f7"
 dependencies = [
  "base64 0.22.1",
  "blake3",
@@ -3221,7 +3213,6 @@ dependencies = [
 [[package]]
 name = "photocraft-format"
 version = "0.24.6"
-source = "git+https://github.com/storytold/photocraft?tag=v0.24.6#3d66f4ef4448acd3ff969884df052d4b8cacf2f7"
 dependencies = [
  "craft-image-codecs",
  "craft-pcraft-bundle",
@@ -3243,7 +3234,6 @@ dependencies = [
 [[package]]
 name = "photocraft-geom"
 version = "0.24.6"
-source = "git+https://github.com/storytold/photocraft?tag=v0.24.6#3d66f4ef4448acd3ff969884df052d4b8cacf2f7"
 dependencies = [
  "craft-tracked",
  "craft-ui-macros",
@@ -3253,7 +3243,6 @@ dependencies = [
 [[package]]
 name = "photocraft-gpu"
 version = "0.24.6"
-source = "git+https://github.com/storytold/photocraft?tag=v0.24.6#3d66f4ef4448acd3ff969884df052d4b8cacf2f7"
 dependencies = [
  "bytemuck",
  "half",
@@ -3273,7 +3262,6 @@ dependencies = [
 [[package]]
 name = "photocraft-io"
 version = "0.24.6"
-source = "git+https://github.com/storytold/photocraft?tag=v0.24.6#3d66f4ef4448acd3ff969884df052d4b8cacf2f7"
 dependencies = [
  "blake3",
  "craft",
@@ -3314,7 +3302,6 @@ dependencies = [
 [[package]]
 name = "photocraft-ipp"
 version = "0.24.6"
-source = "git+https://github.com/storytold/photocraft?tag=v0.24.6#3d66f4ef4448acd3ff969884df052d4b8cacf2f7"
 dependencies = [
  "craft-ipp",
 ]
@@ -3322,7 +3309,6 @@ dependencies = [
 [[package]]
 name = "photocraft-ops"
 version = "0.24.6"
-source = "git+https://github.com/storytold/photocraft?tag=v0.24.6#3d66f4ef4448acd3ff969884df052d4b8cacf2f7"
 dependencies = [
  "craft-tracked",
  "craft-ui-macros",
@@ -3332,7 +3318,6 @@ dependencies = [
 [[package]]
 name = "photocraft-paint"
 version = "0.24.6"
-source = "git+https://github.com/storytold/photocraft?tag=v0.24.6#3d66f4ef4448acd3ff969884df052d4b8cacf2f7"
 dependencies = [
  "base64 0.23.1",
  "craft-tracked",
@@ -3348,7 +3333,6 @@ dependencies = [
 [[package]]
 name = "photocraft-plugins"
 version = "0.24.6"
-source = "git+https://github.com/storytold/photocraft?tag=v0.24.6#3d66f4ef4448acd3ff969884df052d4b8cacf2f7"
 dependencies = [
  "photocraft-color",
  "photocraft-geom",
@@ -3364,7 +3348,6 @@ dependencies = [
 [[package]]
 name = "photocraft-raster"
 version = "0.24.6"
-source = "git+https://github.com/storytold/photocraft?tag=v0.24.6#3d66f4ef4448acd3ff969884df052d4b8cacf2f7"
 dependencies = [
  "craft-tracked",
  "craft-ui-macros",
@@ -3383,7 +3366,6 @@ dependencies = [
 [[package]]
 name = "photocraft-raw"
 version = "0.24.6"
-source = "git+https://github.com/storytold/photocraft?tag=v0.24.6#3d66f4ef4448acd3ff969884df052d4b8cacf2f7"
 dependencies = [
  "craft-develop",
  "craft-raw",
@@ -3393,7 +3375,6 @@ dependencies = [
 [[package]]
 name = "photocraft-text"
 version = "0.24.6"
-source = "git+https://github.com/storytold/photocraft?tag=v0.24.6#3d66f4ef4448acd3ff969884df052d4b8cacf2f7"
 dependencies = [
  "base64 0.23.1",
  "craft-font-catalog",
@@ -3413,7 +3394,6 @@ dependencies = [
 [[package]]
 name = "photocraft-vector"
 version = "0.24.6"
-source = "git+https://github.com/storytold/photocraft?tag=v0.24.6#3d66f4ef4448acd3ff969884df052d4b8cacf2f7"
 dependencies = [
  "photocraft-color",
  "photocraft-doc",
@@ -3427,10 +3407,13 @@ name = "photocraft-wasm"
 version = "0.0.0"
 dependencies = [
  "js-sys",
+ "photocraft-algo",
  "photocraft-compose",
  "photocraft-doc",
  "photocraft-engine",
+ "photocraft-geom",
  "photocraft-gpu",
+ "photocraft-raster",
  "serde_json",
  "wasm-bindgen",
  "wasm-bindgen-futures",

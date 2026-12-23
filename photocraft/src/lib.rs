@@ -2,12 +2,15 @@
 //! command by id, and draw the active document to a canvas.
 
 mod gpu;
+mod live;
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use gpu::Gpu;
-use photocraft_doc::Document;
+use live::Source;
+use photocraft_doc::{Document, LayerId};
 use photocraft_engine::{Session, file_cmds};
 use wasm_bindgen::prelude::*;
 use web_sys::{ImageData, OffscreenCanvas, OffscreenCanvasRenderingContext2d};
@@ -26,6 +29,8 @@ enum Renderer {
 pub struct Editor {
     session: Session,
     canvas: OffscreenCanvas,
+    /// The canvases drawn in place of smart objects' contents.
+    live: HashMap<LayerId, Source>,
     /// Shared with a running `restore`, which must not borrow the editor while it waits.
     renderer: Rc<RefCell<Renderer>>,
 }
@@ -43,7 +48,7 @@ impl Editor {
                 Renderer::Cpu(context.ok_or_else(|| err("the canvas already has another context"))?.unchecked_into())
             }
         };
-        Ok(Editor { session: Session::new(), canvas, renderer: Rc::new(RefCell::new(renderer)) })
+        Ok(Editor { session: Session::new(), canvas, live: HashMap::new(), renderer: Rc::new(RefCell::new(renderer)) })
     }
 
     /// What draws to the canvas. Set by `create`; it never changes.
@@ -72,6 +77,29 @@ impl Editor {
         to_js(&result.map_err(err)?)
     }
 
+    /// Draws `canvas` in place of the contents of smart object `layer` (an id from
+    /// `document.inspect`) of the active document, or its own contents again without one. The
+    /// canvas is stretched to the contents' box, and every `draw` takes the frame it then shows.
+    ///
+    /// Throws when `renderer` is `"cpu"`, and when the smart object is warped, in a frame or has
+    /// visible smart filters.
+    #[wasm_bindgen(js_name = setLiveSource)]
+    pub fn set_live_source(&mut self, layer: f64, canvas: Option<OffscreenCanvas>) -> Result<(), JsError> {
+        let id = LayerId(layer as u64);
+        let Some(canvas) = canvas else {
+            self.live.remove(&id);
+            self.release_closed();
+            return Ok(());
+        };
+        if matches!(*self.renderer.borrow(), Renderer::Cpu(_)) {
+            return Err(err("live sources need WebGPU"));
+        }
+        let doc = &self.session.active().ok_or_else(|| err("no document"))?.doc;
+        live::place(doc, doc.layer(id).ok_or_else(|| err(format!("no layer {layer}")))?).map_err(err)?;
+        self.live.insert(id, Source { doc: doc.id, canvas });
+        Ok(())
+    }
+
     /// Composites the active document to the canvas and sizes the canvas to it. Clears the canvas
     /// when no document is open.
     ///
@@ -82,7 +110,7 @@ impl Editor {
     pub fn draw(&mut self) -> Result<(), JsValue> {
         let doc = self.session.active().map(|d| &*d.doc);
         match &mut *self.renderer.borrow_mut() {
-            Renderer::Gpu(gpu) => gpu.draw(doc),
+            Renderer::Gpu(gpu) => gpu.draw(doc, &self.live),
             Renderer::Cpu(context) => {
                 let Some(doc) = doc else {
                     context.clear_rect(0., 0., self.canvas.width().into(), self.canvas.height().into());
@@ -123,10 +151,12 @@ impl Editor {
 }
 
 impl Editor {
-    /// Drops the GPU textures of documents that are no longer open.
-    fn release_closed(&self) {
+    /// Drops the live sources and GPU textures of documents that are no longer open.
+    fn release_closed(&mut self) {
+        let docs = self.session.documents();
+        self.live.retain(|_, s| docs.iter().any(|d| d.doc.id == s.doc));
         if let Renderer::Gpu(gpu) = &mut *self.renderer.borrow_mut() {
-            let docs = self.session.documents();
+            gpu.retain_live(|id| self.live.contains_key(&id));
             gpu.compositor.retain_docs(|id| docs.iter().any(|d| d.doc.id == id));
         }
     }
